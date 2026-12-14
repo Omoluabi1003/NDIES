@@ -3,6 +3,7 @@ import { apiError } from "@/lib/api-response";
 import { getPrisma } from "@/lib/prisma";
 import { approximateCoordinates, CONSENT_VERSION, consentStatements, enrollmentSchema, engagementCategoryForSector, normalizeSector, PRIVACY_POLICY_URL, splitSkills, TERMS_URL } from "@/lib/enrollment";
 import { sendEnrollmentVerificationEmail } from "@/lib/email";
+import { clientIp, rateLimit } from "@/lib/rate-limit";
 
 export const dynamic = "force-dynamic";
 
@@ -13,6 +14,11 @@ function getClientIp(req: NextRequest) {
 export async function POST(req: NextRequest) {
   try {
     const input = enrollmentSchema.parse(await req.json());
+    // Enrollment sends a verification email: cap per IP and per address so
+    // this cannot be used to spam third parties or flood the registry.
+    if (!rateLimit(`enroll-ip:${clientIp(req)}`, 10) || !rateLimit(`enroll-email:${input.email.toLowerCase()}`, 3)) {
+      return NextResponse.json({ error: "Too many enrollment attempts. Please try again later." }, { status: 429 });
+    }
     const prisma = getPrisma();
     const sector = normalizeSector(input.sector || "Other");
     const coords = approximateCoordinates(input.country);
