@@ -36,8 +36,25 @@ function normalizePagination(input?: PaginationInput) {
   return { page, pageSize, skip: (page - 1) * pageSize };
 }
 
+// Fields safe to expose publicly. Never add email, phone, dateOfBirth,
+// gender, or emailVerificationToken here: profile rows are served to
+// unauthenticated visitors (directory, map, dashboard).
+export const publicProfileSelect = {
+  id: true, fullName: true, country: true, city: true, latitude: true,
+  longitude: true, sector: true, professionTitle: true, organization: true,
+  linkedinUrl: true, portfolioUrl: true, skills: true, influenceScore: true,
+  investmentCapacityScore: true, strategicValueIndex: true,
+  engagementCategory: true, sourceType: true, consentStatus: true,
+  createdAt: true, updatedAt: true,
+} as const;
+
 function buildWhere(filters?: ProfileFilters) {
-  const where: Record<string, unknown> = {};
+  const where: Record<string, unknown> = {
+    // Withdrawn/pending consent must disappear from public surfaces, and
+    // self-enrolled profiles stay unlisted until their email is verified.
+    consentStatus: { notIn: ["WITHDRAWN", "PENDING"] },
+    NOT: { sourceType: "VOLUNTARY_OPT_IN", emailVerifiedAt: null },
+  };
   if (filters?.country) where.country = filters.country;
   if (filters?.city) where.city = filters.city;
   if (filters?.sector) where.sector = filters.sector;
@@ -83,6 +100,7 @@ export async function getProfilesPage(filters?: ProfileFilters, pagination?: Pag
     const [data, total] = await Promise.all([
       prisma.diasporaProfile.findMany({
         where,
+        select: publicProfileSelect,
         orderBy: [{ strategicValueIndex: "desc" }, { updatedAt: "desc" }],
         skip,
         take: pageSize,
@@ -121,7 +139,7 @@ export async function createProfile(data: Omit<DiasporaProfile, "id"> & { id?: s
 export async function getProfileById(id: string) {
   try {
     const prisma = getPrisma();
-    return (await prisma.diasporaProfile.findUnique({ where: { id } })) as DiasporaProfile | null;
+    return (await prisma.diasporaProfile.findUnique({ where: { id }, select: publicProfileSelect })) as DiasporaProfile | null;
   } catch (error) {
     if (!canUseDemoFallback) throw error;
     return sampleProfiles.find((p) => p.id === id) ?? null;
