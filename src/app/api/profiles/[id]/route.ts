@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { apiError } from "@/lib/api-response";
-import { getProfileById } from "@/lib/data-service";
+import { getProfileById, publicProfileSelect } from "@/lib/data-service";
+import { clientIp, rateLimit } from "@/lib/rate-limit";
 import { getPrisma } from "@/lib/prisma";
 
 export const dynamic = "force-dynamic";
@@ -29,6 +30,9 @@ const updateSchema = z.object({
 });
 
 export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  if (!rateLimit(`profiles-patch:${clientIp(req)}`, 20)) {
+    return NextResponse.json({ error: "Too many requests" }, { status: 429 });
+  }
   try {
     const { id } = await params;
     const input = updateSchema.parse(await req.json());
@@ -37,7 +41,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     if (!profile) return NextResponse.json({ error: "Active profile not found for this email" }, { status: 404 });
     const { email, ...data } = input;
     void email;
-    const updated = await prisma.diasporaProfile.update({ where: { id }, data });
+    const updated = await prisma.diasporaProfile.update({ where: { id }, data, select: publicProfileSelect });
     return NextResponse.json({ data: updated });
   } catch (error) {
     return apiError(error, "Unable to update profile");

@@ -3,6 +3,7 @@ import OpenAI from "openai";
 import { apiError } from "@/lib/api-response";
 import { getPrisma } from "@/lib/prisma";
 import { canUseDemoFallback, hasOpenAI, isProduction, ServiceConfigurationError } from "@/lib/runtime";
+import { clientIp, rateLimit } from "@/lib/rate-limit";
 
 export const dynamic = "force-dynamic";
 
@@ -96,8 +97,11 @@ async function classifyWithOpenAI(rawInput: string) {
 
 export async function POST(req: NextRequest) {
   try {
+    if (!rateLimit(`ai-classify:${clientIp(req)}`, 10)) {
+      return NextResponse.json({ error: "Too many requests" }, { status: 429 });
+    }
     const { rawInput } = await req.json();
-    if (!rawInput || typeof rawInput !== "string") {
+    if (!rawInput || typeof rawInput !== "string" || rawInput.length > 4000) {
       return NextResponse.json({ error: "rawInput is required" }, { status: 400 });
     }
 
